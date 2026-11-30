@@ -1,0 +1,11 @@
+# Internal ALC298 speakers
+
+The tested codec identified as Realtek `10ec:0298` with subsystem `144d:c14f` on SM-W720NZKAKOO. Stock initialization had left the internal speakers unavailable in the earlier setup. The Linux port retains the distribution's shared Realtek library, checks the board, serializes output transitions, and separates initial power handling from PCM and jack callbacks. The field installation used a signed `snd-hda-codec-alc269` override for the exact release and prevented the legacy userspace amplifier initializer from running on that same patched kernel.
+
+The owner verified left and right speakers, volume keys, mute and s2idle resume, with the onboard jack empty. Earlier jack insertion produced repeated clicks. Headphone output, automatic jack switching and electrical safety are unverified. Treat this as a speaker-only result. The internal mic passed intelligibility checks with some digital clipping in measured samples.
+
+The upstream quirk and license are identifiable. The Fedora port contains recovered coefficient tables, so the candidate holds the patch until the table provenance and redistribution terms are reviewed. A fresh deployment also needs the competing-initializer guard, a matching Kbuild/ABI, a signed artifact, separate speaker tests and a stock fallback. Revert the module and matching guard together while booted into a preserved kernel if a future trial fails. [Upstream audio patch](https://github.com/fxjosemi/Samsung-Galaxy-Book-12-Linux/tree/9245ef73f588e6bbd935318f63212f9b7dfb15b6/kernel/patches) · [Original investigation](https://github.com/Teetoow/SamsungGalaxyBook12/tree/2e9bb798bcf31ce9fdb67f88d2ba616223c61fe3/ALC298)
+
+AP2C documents capture of QEMU CORB/RIRB traffic and conversion of observed verbs into scripts. The full provenance of each later coefficient array remains open. The Fedora initialization fix distinguishes the core-powered INIT call from later callbacks that acquire runtime power before taking the route mutex. A source-level comparison is possible at the upstream reference. The complete Fedora speaker port and legacy initializer are held.
+
+The [runtime power delta](../modules/audio-port/README.md) isolates the corrective change between two Fedora ports. Its exact prerequisite is documented and the full prerequisite is held. It can be inspected independently.

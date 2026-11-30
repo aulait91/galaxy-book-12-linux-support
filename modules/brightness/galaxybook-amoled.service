@@ -1,0 +1,20 @@
+[Unit]
+Description=Apply bounded brightness to the verified Galaxy Book internal AMOLED
+Requires=galaxybook-amoled.socket
+After=galaxybook-amoled.socket
+PartOf=galaxybook-amoled.socket
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/galaxybook-amoled/receiver.py
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=char-aux rw
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+UMask=0077

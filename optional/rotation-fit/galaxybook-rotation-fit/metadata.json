@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "galaxybook-rotation-fit",
+        "Name": "Galaxy Book Rotation Window Fit",
+        "Name[ko]": "갤럭시북 회전 시 창 맞춤",
+        "Description": "Fits ordinary windows to the internal display when its orientation changes.",
+        "Description[ko]": "내장 화면의 가로·세로 전환 시 화면을 벗어난 일반 창을 맞춥니다.",
+        "Icon": "preferences-system-windows",
+        "Version": "1.0.0",
+        "EnabledByDefault": false
+    },
+    "X-Plasma-API": "javascript"
+}

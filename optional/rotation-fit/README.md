@@ -1,0 +1,5 @@
+# Fit windows on internal screen rotation
+
+Optional KWin 6.8.3 Wayland script. The field version tracked eDP orientation, constrained ordinary clipped windows and remembered their geometry. Small, manually repositioned, fullscreen and external-screen windows retained their own geometry. Install Fedora’s `kf6-kpackage` and use a matching KWin installation including `kwin-common`, which supplies the KWin/Script package structure. First save the current KWin Scripts setting.
+
+In a disposable user session run `kpackagetool6 --type KWin/Script --install ./galaxybook-rotation-fit` here. Enable Galaxy Book Rotation Window Fit in KWin Scripts and apply. Rotate both ways with a wide window, move one window in portrait, and check an external screen. Disable the script in KWin Scripts before running `kpackagetool6 --type KWin/Script --remove galaxybook-rotation-fit`. Installation, activation, deactivation and removal passed in virtual KWin 6.8.3. Geometry was checked with simulated events. The implementation and metadata are licensed under [MIT](../../LICENSES/MIT.txt).

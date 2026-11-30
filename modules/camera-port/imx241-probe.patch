@@ -1,0 +1,38 @@
+--- a/drivers/media/i2c/imx241.c
++++ b/drivers/media/i2c/imx241.c
+@@ -501,7 +501,9 @@
+ 
+ 	for (attempt = 0; attempt < 20; attempt++) {
+ 		ret = cci_read(imx241->regmap, IMX241_REG_CHIP_ID, &value, NULL);
+-		if (!ret && value == IMX241_CHIP_ID)
++		if (ret)
++			return dev_err_probe(imx241->dev, ret, "chip ID read failed\n");
++		if (value == IMX241_CHIP_ID)
+ 			return 0;
+ 		usleep_range(10000, 12000);
+ 	}
+@@ -645,13 +647,17 @@
+ 		return dev_err_probe(imx241->dev, PTR_ERR(imx241->regmap),
+ 				     "failed to initialize CCI\n");
+ 
+-	for (i = 0; i < IMX241_NUM_SUPPLIES; i++)
+-		imx241->supplies[i].supply = imx241_supply_names[i];
+-	ret = devm_regulator_bulk_get(imx241->dev, IMX241_NUM_SUPPLIES,
+-				      imx241->supplies);
+-	if (ret)
+-		return dev_err_probe(imx241->dev, ret,
+-				     "failed to get power rails\n");
++	if (!imx241_is_galaxy_book_12(imx241->dev))
++		return -ENODEV;
++	for (i = 0; i < IMX241_NUM_SUPPLIES; i++) {
++		struct regulator_bulk_data *rail = &imx241->supplies[i];
++
++		rail->supply = imx241_supply_names[i];
++		rail->consumer = devm_regulator_get_optional(imx241->dev, rail->supply);
++		if (IS_ERR(rail->consumer))
++			return dev_err_probe(imx241->dev, PTR_ERR(rail->consumer),
++					     "required rail %s unavailable\n", rail->supply);
++	}
+ 
+ 	imx241->clk = devm_v4l2_sensor_clk_get_legacy(imx241->dev, NULL,
+ 						      false, 0);

@@ -1,0 +1,32 @@
+--- a/drivers/media/pci/intel/ipu-bridge.c
++++ b/drivers/media/pci/intel/ipu-bridge.c
+@@ -4,6 +4,7 @@
+ #include <linux/acpi.h>
+ #include <acpi/acpi_bus.h>
+ #include <linux/cleanup.h>
++#include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/dmi.h>
+ #include <linux/i2c.h>
+@@ -98,5 +99,7 @@
+ 	/* Omnivision OV8856 */
+ 	IPU_SENSOR_CONFIG("OVTI8856", 3, 180000000, 360000000, 720000000),
++	IPU_SENSOR_CONFIG("INT347F", 1, 360966667),
++	IPU_SENSOR_CONFIG("SONY258A", 2, 650000000, 321750000),
+ 	/* Sony IMX471 */
+ 	IPU_SENSOR_CONFIG("SONY471A", 1, 200000000),
+ 	/* Sony IMX471 (found on Lenovo X1 Carbon G14) */
+@@ -687,6 +690,13 @@
+ 	struct i2c_client *vcm_client;
+ 	bool put_fwnode = true;
+ 	int ret;
++	unsigned int retries = 100;
++
++	/* IMX258 may queue this work just before enabling runtime PM. */
++	if (acpi_dev_hid_uid_match(adev, "SONY258A", NULL)) {
++		while (!pm_runtime_enabled(data->sensor) && retries--)
++			msleep(10);
++	}
+ 
+ 	/*
+ 	 * The client may get probed before the device_link gets added below

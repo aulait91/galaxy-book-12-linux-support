@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 aulait91
+# SPDX-License-Identifier: MIT
+
+# Build and interpreter output
+__pycache__/
+*.py[cod]
+build/
+out/
+stage/
+target/
+.cache/
+*.ko
+*.so
+*.rpm
+
+# Local runtime settings and authentication material
+.env
+.env.*
+*.local
+*.pem
+*.key
+*.der
+*.p12
+*.pfx
+*.crt
+
+# Archives and local diagnostic data
+*.log
+*.before
+*.bak
+*.tar
+*.tar.*
+*.tgz
+*.zip
+*.img
+*.iso

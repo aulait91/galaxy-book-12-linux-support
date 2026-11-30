@@ -1,0 +1,258 @@
+--- a/aperture/src/lib.rs
++++ b/aperture/src/lib.rs
+@@ -23,6 +23,7 @@
+ mod device_provider;
+ mod enums;
+ mod error;
++mod orientation;
+ mod pipeline_tee;
+ mod utils;
+ mod viewfinder;
+--- a/aperture/src/viewfinder.rs
++++ b/aperture/src/viewfinder.rs
+@@ -11,6 +11,7 @@
+ use crate::VideoFormat;
+ use crate::ViewfinderState;
+ use crate::code_detector::QrCodeDetector;
++use crate::orientation::{self, Lens, Rotation, Tracker};
+ 
+ /// Default bitrate
+ ///
+@@ -67,6 +68,10 @@
+         pub is_stopping_recording: Cell<bool>,
+         pub is_taking_picture: Cell<bool>,
+         pub is_front_camera: Cell<bool>,
++        pub(super) orientation_tracker: RefCell<Option<Tracker>>,
++        pub(super) lens: Cell<Option<Lens>>,
++        pub image_rotation: OnceCell<gst::Element>,
++        pub video_rotation: OnceCell<gst::Element>,
+ 
+         pub timeout_handler: RefCell<Option<glib::SourceId>>,
+ 
+@@ -258,6 +263,13 @@
+                 .expect("Missing gst-plugin-gtk4");
+ 
+             let paintable = paintablesink.property::<gdk::Paintable>("paintable");
++            if orientation::supported_model() {
++                paintable.connect_invalidate_contents(glib::clone!(#[weak] obj, move |_| {
++                    if obj.camera_rotation() != Rotation::None {
++                        obj.queue_draw();
++                    }
++                }));
++            }
+ 
+             let is_yuv_natively_supported = {
+                 let yuv_caps =
+@@ -311,10 +323,8 @@
+             tee.add_branch(&sink);
+             camerabin.set_property("viewfinder-sink", &tee);
+ 
+-            let videoconvert_video = gst::ElementFactory::make("videoconvert")
+-                .build()
+-                .expect("Missing GStreamer Base Plug-ins");
+-            camerabin.set_property("video-filter", &videoconvert_video);
++            let video_filter = capture_filter(&self.video_rotation);
++            camerabin.set_property("video-filter", &video_filter);
+ 
+             let caps_video = gst_video::video_make_raw_caps(&[
+                 gst_video::VideoFormat::I420,
+@@ -323,10 +333,8 @@
+             .build();
+             camerabin.set_property("video-capture-caps", caps_video);
+ 
+-            let videoconvert_image = gst::ElementFactory::make("videoconvert")
+-                .build()
+-                .expect("Missing GStreamer Base Plug-ins");
+-            camerabin.set_property("image-filter", &videoconvert_image);
++            let image_filter = capture_filter(&self.image_rotation);
++            camerabin.set_property("image-filter", &image_filter);
+ 
+             self.sink_paintable.set(paintablesink).unwrap();
+ 
+@@ -396,6 +404,7 @@
+         }
+ 
+         fn dispose(&self) {
++            self.orientation_tracker.take();
+             if self.is_recording_video.borrow().is_some()
+                 && let Err(err) = self.obj().stop_recording()
+             {
+@@ -432,6 +441,16 @@
+         fn realize(&self) {
+             self.parent_realize();
+ 
++            if orientation::supported_model() {
++                let obj = self.obj();
++                self.orientation_tracker.replace(Some(Tracker::start(glib::clone!(
++                    #[weak] obj,
++                    move |pose| {
++                        log::info!("Galaxy Book camera pose: {pose:?}");
++                        obj.queue_draw();
++                    }
++                ))));
++            }
+             if matches!(self.obj().state(), ViewfinderState::Ready) {
+                 log::debug!("Viewfinder realized: starting stream");
+                 self.obj().start_stream();
+@@ -439,6 +458,7 @@
+         }
+ 
+         fn unrealize(&self) {
++            self.orientation_tracker.take();
+             log::debug!("Viewfinder unrealized: stopping stream");
+             self.obj().stop_stream();
+ 
+@@ -446,6 +466,10 @@
+         }
+ 
+         fn snapshot(&self, snapshot: &gtk::Snapshot) {
++            let rotation = self.obj().camera_rotation();
++            if rotation != Rotation::None && self.draw_rotated(snapshot, rotation) {
++                return;
++            }
+             if self.is_front_camera.get() {
+                 let w = self.obj().width() as f32;
+                 snapshot.save();
+@@ -458,6 +482,70 @@
+             }
+         }
+     }
++
++    impl Viewfinder {
++        fn draw_rotated(&self, snapshot: &gtk::Snapshot, rotation: Rotation) -> bool {
++            let obj = self.obj();
++            let width = f64::from(obj.width());
++            let height = f64::from(obj.height());
++            let Some(paintable) = self.picture.paintable() else {
++                return false;
++            };
++            let aspect = paintable.intrinsic_aspect_ratio();
++            if width <= 0. || height <= 0. || !aspect.is_finite() || aspect <= 0. {
++                return false;
++            }
++
++            let (available_width, available_height) = if rotation.swaps_dimensions() {
++                (height, width)
++            } else {
++                (width, height)
++            };
++            let image_width = available_width.min(available_height * aspect);
++            let image_height = image_width / aspect;
++            snapshot.append_color(
++                &gdk::RGBA::BLACK,
++                &graphene::Rect::new(0., 0., width as f32, height as f32),
++            );
++
++            snapshot.save();
++            snapshot.translate(&graphene::Point::new((width / 2.) as f32, (height / 2.) as f32));
++            if self.is_front_camera.get() {
++                // Reflect the corrected image in screen coordinates, not in sensor coordinates.
++                snapshot.scale(-1., 1.);
++            }
++            snapshot.rotate(rotation.degrees());
++            snapshot.translate(&graphene::Point::new(
++                (-image_width / 2.) as f32,
++                (-image_height / 2.) as f32,
++            ));
++            paintable.snapshot(snapshot, image_width, image_height);
++            snapshot.restore();
++            true
++        }
++    }
++}
++
++fn capture_filter(rotation: &std::cell::OnceCell<gst::Element>) -> gst::Element {
++    let convert = gst::ElementFactory::make("videoconvert")
++        .build()
++        .expect("Missing GStreamer Base Plug-ins");
++    if !orientation::supported_model() {
++        return convert;
++    }
++    let Ok(flip) = gst::ElementFactory::make("videoflip").build() else {
++        log::warn!("Could not load Galaxy Book capture rotation filter");
++        return convert;
++    };
++    let bin = gst::Bin::default();
++    bin.add_many([&convert, &flip]).unwrap();
++    convert.link(&flip).unwrap();
++    for (element, pad) in [(&convert, "sink"), (&flip, "src")] {
++        let target = element.static_pad(pad).unwrap();
++        bin.add_pad(&gst::GhostPad::with_target(&target).unwrap()).unwrap();
++    }
++    rotation.set(flip).unwrap();
++    bin.upcast()
+ }
+ 
+ glib::wrapper! {
+@@ -609,6 +697,7 @@
+ 
+         let camerabin = imp.camerabin();
+         camerabin.set_property_from_str("mode", "mode-image");
++        self.set_capture_rotation(imp.image_rotation.get(), "photo");
+         camerabin.set_property("location", location.as_ref().display().to_string());
+         camerabin.emit_by_name::<()>("start-capture", &[]);
+ 
+@@ -648,6 +737,7 @@
+ 
+         let camerabin = imp.camerabin();
+         camerabin.set_property_from_str("mode", "mode-video");
++        self.set_capture_rotation(imp.video_rotation.get(), "video");
+         camerabin.set_property("location", location.as_ref().display().to_string());
+ 
+         self.set_tags();
+@@ -1219,10 +1309,34 @@
+ 
+         let is_front_camera = !matches!(camera.location(), crate::CameraLocation::Back);
+         imp.is_front_camera.set(is_front_camera);
++        let lens = Lens::from_camera(camera);
++        imp.lens.set(lens);
++        if let Some(lens) = lens {
++            log::info!("Galaxy Book orientation camera: {lens:?}");
++        }
++        self.queue_draw();
+ 
+         Ok(())
+     }
+ 
++    fn camera_rotation(&self) -> Rotation {
++        let imp = self.imp();
++        imp.lens
++            .get()
++            .zip(imp.orientation_tracker.borrow().as_ref().and_then(Tracker::pose))
++            .map(|(lens, pose)| lens.rotation(pose))
++            .unwrap_or_default()
++    }
++
++    fn set_capture_rotation(&self, element: Option<&gst::Element>, capture: &str) {
++        if let Some(element) = element {
++            // The selected orientation remains fixed for the lifetime of this capture.
++            let rotation = self.camera_rotation();
++            element.set_property("video-direction", rotation.video_direction());
++            log::info!("Galaxy Book {capture} rotation: {rotation:?}");
++        }
++    }
++
+     fn reset_pipeline(&self) {
+         if matches!(
+             self.imp().camerabin().current_state(),
+--- a/meson.build
++++ b/meson.build
+@@ -68,7 +68,7 @@
+ 
+   profile = ''
+   version_suffix = ''
+-  application_id = base_id
++  application_id = base_id + '.GalaxyBook'
+ 
+   rust_target = 'release'
+   cargo_release_options = ['--release']
+--- a/data/icons/meson.build
++++ b/data/icons/meson.build
+@@ -1,5 +1,6 @@
+ install_data(
+-  '@0@.svg'.format(application_id),
++  '@0@.svg'.format(is_devel ? application_id : base_id),
++  rename: '@0@.svg'.format(application_id),
+   install_dir: iconsdir / 'hicolor' / 'scalable' / 'apps',
+ )
+ 

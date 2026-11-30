@@ -1,0 +1,12 @@
+[Unit]
+Description=Galaxy Book internal AMOLED brightness input
+
+[Socket]
+ListenDatagram=/run/galaxybook-amoled.sock
+SocketUser=root
+SocketMode=0600
+ReceiveBuffer=8K
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

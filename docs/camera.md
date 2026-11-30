@@ -1,0 +1,11 @@
+# Front and rear camera stack
+
+On this board the front camera is IMX241 (ACPI INT347F), and the rear is IMX258 (SONY258A) with DW9806B autofocus. Intel IPU3 provides the capture pipeline and INT3472 participates in power sequencing. The field port used five modules, `imx241`, `imx258`, `dw9806b`, `ipu_bridge`, and `intel_skl_int3472_discrete`. It used a separate libcamera 0.7.2 runtime with matching signed IPA modules. The original Fedora libcamera lacked the needed front-sensor helper. Camera management ran in a separate WirePlumber video-capture instance after an earlier joint audio/video instance exited during browser negotiation. The main instance kept audio and policy.
+
+The owner verified both lenses in Snapshot, including preview, still images, a short front VP8/WebM capture with sound, and a rear silent VP8/WebM capture. Device nodes remained available after app exit. The [optional Snapshot patch](../optional/camera-orientation/README.md) adjusts orientation independently of the kernel camera bring-up.
+
+Ordinary Firefox had portrait orientation limitations. Rear video with simultaneous mic input and precise A/V synchronization are untested. Snapshot's default H.264 encoder failed in the tested configuration. The verified capture configuration was VP8/WebM.
+
+The upstream camera port describes sequences recovered from Samsung Windows drivers. The candidate leaves those tables and the affected kernel/IPA integration bundle outside the distributable tree pending provenance review. The isolated app patch remains useful with an independently working camera graph. For a future camera-stack trial preserve Fedora's media files and keep the extra session manager, IPA runtime and target kernel overrides removable in distinct steps. Stop active camera clients before removal and verify the stock pipeline afterward. [Pinned upstream camera source and notes](https://github.com/fxjosemi/Samsung-Galaxy-Book-12-Linux/tree/9245ef73f588e6bbd935318f63212f9b7dfb15b6/cameras)
+
+The [IMX241 probe-only change](../modules/camera-port/README.md) is available for source review against the pinned upstream file. IMX241 mode tables and DW9806B actuator sequences remain withheld. The 26 MHz IMX258 clock programming, VCM power handling and libcamera gain helper each require a separate provenance review. The field stack used uncalibrated defaults.

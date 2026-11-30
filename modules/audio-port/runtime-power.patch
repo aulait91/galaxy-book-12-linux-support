@@ -1,0 +1,45 @@
+--- a/sound/hda/codecs/realtek/alc269.c
++++ b/sound/hda/codecs/realtek/alc269.c
+@@ -2120,4 +2120,6 @@
+ 	if (err < 0)
+ 		goto fail;
++	if (initialize && !state->ready)
++		codec_info(codec, "Galaxy Book 12: native audio initialization completed\n");
+ 	state->ready = true;
+ 	return;
+@@ -2130,10 +2132,10 @@
+ 
+ /* A runtime resume can itself call INIT. Acquire power before route_lock. */
+-static void alc298_book12_update(struct hda_codec *codec, bool initialize)
++static void alc298_book12_refresh_route(struct hda_codec *codec)
+ {
+ 	int err = snd_hda_power_up_pm(codec);
+ 
+ 	if (err >= 0)
+-		alc298_book12_update_powered(codec, initialize);
++		alc298_book12_update_powered(codec, false);
+ 	else
+ 		codec_err(codec, "Galaxy Book 12: codec power-up failed (%d)\n", err);
+@@ -2147,5 +2149,5 @@
+ {
+ 	if (action == HDA_GEN_PCM_ACT_OPEN || action == HDA_GEN_PCM_ACT_CLOSE)
+-		alc298_book12_update(codec, false);
++		alc298_book12_refresh_route(codec);
+ }
+ 
+@@ -2153,5 +2155,5 @@
+ 					struct hda_jack_callback *jack)
+ {
+-	alc298_book12_update(codec, false);
++	alc298_book12_refresh_route(codec);
+ }
+ 
+@@ -2186,6 +2188,7 @@
+ 					       int action)
+ {
++	/* The HDA core powers the codec before its first INIT and at resume. */
+ 	if (action == HDA_FIXUP_ACT_INIT)
+-		alc298_book12_update(codec, true);
++		alc298_book12_update_powered(codec, true);
+ }
+ 

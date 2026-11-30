@@ -1,0 +1,43 @@
+--- a/drivers/iio/accel/st_accel_i2c.c
++++ b/drivers/iio/accel/st_accel_i2c.c
+@@ -130,6 +130,7 @@
+ MODULE_DEVICE_TABLE(of, st_accel_of_match);
+ 
+ static const struct acpi_device_id st_accel_acpi_match[] = {
++	{"SAM0201", (kernel_ulong_t)LIS2HH12_ACCEL_DEV_NAME},
+ 	{"SMO8840", (kernel_ulong_t)LIS2DH12_ACCEL_DEV_NAME},
+ 	{"SMO8A90", (kernel_ulong_t)LNG2DM_ACCEL_DEV_NAME},
+ 	{ }
+@@ -198,6 +199,20 @@
+ 	if (ret)
+ 		return ret;
+ 
++	/* Reject an unexpected chip before the ST core configures it. */
++	if (ACPI_COMPANION(&client->dev) &&
++	    acpi_dev_hid_uid_match(ACPI_COMPANION(&client->dev), "SAM0201", NULL)) {
++		unsigned int whoami;
++
++		ret = regmap_read(adata->regmap, settings->wai_addr, &whoami);
++		if (ret)
++			return dev_err_probe(&client->dev, ret, "K2HH ID read failed\n");
++		if (whoami != settings->wai)
++			return dev_err_probe(&client->dev, -ENODEV,
++					     "Unexpected K2HH ID %#x\n", whoami);
++		dev_info(&client->dev, "K2HH ID verified: %#x\n", whoami);
++	}
++
+ 	return st_accel_common_probe(indio_dev);
+ }
+ 
+--- a/drivers/iio/accel/st_accel_core.c
++++ b/drivers/iio/accel/st_accel_core.c
+@@ -1449,6 +1449,9 @@
+ 	/* Read _ONT data, which should be a package of 6 integers. */
+ 	status = acpi_evaluate_object(adev->handle, "_ONT", NULL, &buffer);
+ 	if (status == AE_NOT_FOUND) {
++		if (acpi_dev_hid_match(adev, "SAM0201") &&
++		    iio_read_acpi_mount_matrix(parent, &adata->mount_matrix, "ROTM"))
++			return 0;
+ 		return -ENXIO;
+ 	} else if (ACPI_FAILURE(status)) {
+ 		dev_warn(parent, "failed to execute _ONT: %d\n", status);

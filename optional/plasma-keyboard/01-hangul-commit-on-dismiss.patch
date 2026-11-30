@@ -1,0 +1,122 @@
+diff --git a/autotests/textcomposers/hangultextcomposertest.cpp b/autotests/textcomposers/hangultextcomposertest.cpp
+index 5453fbb..edbb787 100644
+--- a/autotests/textcomposers/hangultextcomposertest.cpp
++++ b/autotests/textcomposers/hangultextcomposertest.cpp
+@@ -33,6 +33,32 @@ private Q_SLOTS:
+         QVERIFY(engine.preeditText().isEmpty());
+     }
+ 
++    void testExplicitDismiss()
++    {
++        auto *backend = new TextComposerTestBackend;
++        InputEngine engine(backend);
++        auto *composer = new HangulTextComposer;
++        engine.setTextComposer(composer);
++
++        QVERIFY(sendText(engine, u"ㄱㅏㅎㅏㄴ"));
++        QCOMPARE(engine.preeditText(), u"한"_s);
++        composer->commitOnDismiss();
++        backend->reset();
++        composer->commitOnDismiss();
++        QCOMPARE(backend->commitRequests, (QStringList{u"가"_s, u"한"_s}));
++        QVERIFY(engine.preeditText().isEmpty());
++        QVERIFY(backend->keyClickRequests.isEmpty());
++        QVERIFY(backend->deleteRequests.isEmpty());
++
++        QVERIFY(sendText(engine, u"ㄱㅗㅏ"));
++        composer->commitOnDismiss();
++        QCOMPARE(backend->commitRequests.last(), u"과"_s);
++        QVERIFY(sendText(engine, u"ㄴㅏ"));
++        backend->reset(); // Loss of input context must discard the pending composition.
++        composer->commitOnDismiss();
++        QCOMPARE(backend->commitRequests.size(), 3);
++    }
++
+     void testBackspace()
+     {
+         auto *backend = new TextComposerTestBackend;
+diff --git a/src/inputmethodconnection.cpp b/src/inputmethodconnection.cpp
+index 182b080..a385c11 100644
+--- a/src/inputmethodconnection.cpp
++++ b/src/inputmethodconnection.cpp
+@@ -13,6 +13,7 @@
+ #include "inputmethodhints.h"
+ #include "kwinfakeinput.h"
+ #include "plasmakeyboardsettings.h"
++#include "textcomposers/abstracttextcomposer.h"
+ #include "virtualkeyboardcontext.h"
+ #include "vkbdwaylandinputbackend.h"
+ 
+@@ -321,7 +322,16 @@ void InputMethodConnection::setKeyboardNavigationActive(bool active)
+ 
+ void InputMethodConnection::hide()
+ {
++    if (m_hidden) {
++        return;
++    }
+     m_hidden = true;
++    auto *engine = m_virtualKeyboardContext->inputEngine();
++    if (m_input.hasContext() && m_window && m_window->isExposed() && !engine->inputMethodHints().testAnyFlags(Qt::ImhHiddenText | Qt::ImhSensitiveData)) {
++        if (auto *composer = engine->textComposer()) {
++            composer->commitOnDismiss();
++        }
++    }
+     m_vkbdInputBackend->reset();
+     updateWindowVisible();
+ }
+diff --git a/virtualkeyboard/textcomposers/abstracttextcomposer.cpp b/virtualkeyboard/textcomposers/abstracttextcomposer.cpp
+index c6d1410..940b6d7 100644
+--- a/virtualkeyboard/textcomposers/abstracttextcomposer.cpp
++++ b/virtualkeyboard/textcomposers/abstracttextcomposer.cpp
+@@ -43,6 +43,10 @@ bool AbstractTextComposer::showsPreeditBubble() const
+     return false;
+ }
+ 
++void AbstractTextComposer::commitOnDismiss()
++{
++}
++
+ void AbstractTextComposer::reset()
+ {
+     clearComposition();
+diff --git a/virtualkeyboard/textcomposers/abstracttextcomposer.h b/virtualkeyboard/textcomposers/abstracttextcomposer.h
+index 4140dec..768d469 100644
+--- a/virtualkeyboard/textcomposers/abstracttextcomposer.h
++++ b/virtualkeyboard/textcomposers/abstracttextcomposer.h
+@@ -47,6 +47,8 @@ public:
+     virtual bool selectCandidate(int index);
+     Q_INVOKABLE virtual bool replaceLastInput(const QString &text);
+     virtual bool showsPreeditBubble() const;
++    // Only called for an explicit dismissal in the current, non-sensitive editor.
++    virtual void commitOnDismiss();
+ 
+ public Q_SLOTS:
+     virtual void reset();
+diff --git a/virtualkeyboard/textcomposers/hangul/hangultextcomposer.cpp b/virtualkeyboard/textcomposers/hangul/hangultextcomposer.cpp
+index 5e53ae4..03eb3fe 100644
+--- a/virtualkeyboard/textcomposers/hangul/hangultextcomposer.cpp
++++ b/virtualkeyboard/textcomposers/hangul/hangultextcomposer.cpp
+@@ -183,6 +183,11 @@ bool HangulTextComposer::keyEvent(Qt::Key key, const QString &text)
+     return engine->handleKeyCommit(key, text) || flushed;
+ }
+ 
++void HangulTextComposer::commitOnDismiss()
++{
++    flushComposition();
++}
++
+ void HangulTextComposer::reset()
+ {
+     if (m_context) {
+diff --git a/virtualkeyboard/textcomposers/hangul/hangultextcomposer.h b/virtualkeyboard/textcomposers/hangul/hangultextcomposer.h
+index 059fcc8..fdf7ebf 100644
+--- a/virtualkeyboard/textcomposers/hangul/hangultextcomposer.h
++++ b/virtualkeyboard/textcomposers/hangul/hangultextcomposer.h
+@@ -29,6 +29,7 @@ public:
+     bool autoCapitalizationSupported() const override;
+     bool setTextCase(TextCase textCase) override;
+     bool keyEvent(Qt::Key key, const QString &text) override;
++    void commitOnDismiss() override;
+     void reset() override;
+ 
+ Q_SIGNALS:

@@ -1,0 +1,23 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+
+prefix=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+work=$(mktemp -d "${XDG_RUNTIME_DIR:?}/snapshot-autorotate.XXXXXXXX")
+trap 'rm -r -- "$work"' EXIT
+
+# Keep the same app-scoped VP8 selection as the verified 0-8A launcher.
+mkdir "$work/plugins"
+for plugin in /usr/lib64/gstreamer-1.0/*.so; do
+    case "${plugin##*/}" in
+        libgstopenh264.so|libgstx264.so) continue ;;
+    esac
+    ln -s -- "$plugin" "$work/plugins/"
+done
+unset GST_PLUGIN_PATH GST_PLUGIN_PATH_1_0
+export GST_PLUGIN_SYSTEM_PATH_1_0="$work/plugins"
+export GST_REGISTRY_1_0="$work/registry.bin" GST_REGISTRY="$work/registry.bin"
+export GSETTINGS_SCHEMA_DIR="$prefix/share/glib-2.0/schemas"
+export XDG_DATA_DIRS="$prefix/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+
+"$prefix/bin/snapshot" "$@"

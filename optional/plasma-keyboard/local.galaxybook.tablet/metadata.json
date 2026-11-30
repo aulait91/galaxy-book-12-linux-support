@@ -1,0 +1,24 @@
+{
+    "KPlugin": {
+        "Id": "local.galaxybook.tablet",
+        "Name": "Galaxy Book Korean/English"
+    },
+    "X-Plasma-Keyboard": {
+        "Locales": [
+            "ko_KR",
+            "en_US"
+        ],
+        "KeyboardLayouts": [
+            {
+                "Id": "tablet-qwerty",
+                "Name": "Aligned Dubeolsik and QWERTY",
+                "File": "Tablet.qml",
+                "FormFactors": [
+                    "desktop",
+                    "phone",
+                    "mediacenter"
+                ]
+            }
+        ]
+    }
+}

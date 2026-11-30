@@ -1,0 +1,164 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 62c2bad..09608a8 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -15,7 +15,11 @@ endif()
+ ecm_add_qtwayland_client_protocol(plasma-keyboard PROTOCOL ${WaylandProtocols_DATADIR}/unstable/input-method/input-method-unstable-v1.xml BASENAME input-method-unstable-v1)
+ ecm_add_qtwayland_client_protocol(plasma-keyboard PROTOCOL ${WaylandProtocols_DATADIR}/unstable/text-input/text-input-unstable-v1.xml BASENAME text-input-unstable-v1)
+ ecm_add_qtwayland_client_protocol(plasma-keyboard PROTOCOL "${Wayland_DATADIR}/wayland.xml" BASENAME wayland)
+-qt6_generate_wayland_protocol_client_sources(plasma-keyboard FILES ${PLASMA_WAYLAND_PROTOCOLS_DIR}/fake-input.xml ${private_code_option})
++qt6_generate_wayland_protocol_client_sources(plasma-keyboard FILES
++    ${PLASMA_WAYLAND_PROTOCOLS_DIR}/fake-input.xml
++    ${WaylandProtocols_DATADIR}/staging/ext-idle-notify/ext-idle-notify-v1.xml
++    ${private_code_option}
++)
+ 
+ target_sources(plasma-keyboard PRIVATE
+     feedback.cpp
+diff --git a/src/inputmethodconnection.cpp b/src/inputmethodconnection.cpp
+index a385c11..3307446 100644
+--- a/src/inputmethodconnection.cpp
++++ b/src/inputmethodconnection.cpp
+@@ -13,6 +13,7 @@
+ #include "inputmethodhints.h"
+ #include "kwinfakeinput.h"
+ #include "plasmakeyboardsettings.h"
++#include "qwayland-ext-idle-notify-v1.h"
+ #include "textcomposers/abstracttextcomposer.h"
+ #include "virtualkeyboardcontext.h"
+ #include "vkbdwaylandinputbackend.h"
+@@ -23,11 +24,66 @@
+ #include "overlay/textexpansiontrigger.h"
+ 
+ #include <QElapsedTimer>
++#include <QGuiApplication>
++#include <QWaylandClientExtension>
++#include <QtGui/qguiapplication_platform.h>
+ #include <QtWaylandClient/private/qwayland-text-input-unstable-v1.h>
++#include <memory>
+ #include <xkbcommon/xkbcommon-keysyms.h>
+ 
+ Q_GLOBAL_STATIC(InputMethod, s_im)
+ 
++// KWin can refresh an enabled editor even when the user has not touched it.
++// Request one activity notification per dismissal. It contains no key or position.
++class DismissalActivity : public QWaylandClientExtensionTemplate<DismissalActivity>, public QtWayland::ext_idle_notifier_v1
++{
++public:
++    explicit DismissalActivity(QObject *parent)
++        : QWaylandClientExtensionTemplate<DismissalActivity>(2)
++    {
++        setParent(parent);
++        initialize();
++    }
++
++    ~DismissalActivity() override
++    {
++        clear();
++        if (isActive()) {
++            destroy();
++        }
++    }
++
++    void waitForNextInput()
++    {
++        auto *wayland = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
++        if (!isActive() || QWaylandClientExtension::version() < 2 || !wayland || !wayland->seat()) {
++            return;
++        }
++        auto *seat = wayland->lastInputSeat();
++        m_notification.reset(get_input_idle_notification(0, seat ? seat : wayland->seat()));
++        static constexpr ext_idle_notification_v1_listener listener{
++            [](void *, struct ext_idle_notification_v1 *) {},
++            [](void *data, struct ext_idle_notification_v1 *) {
++                static_cast<DismissalActivity *>(data)->clear();
++            },
++        };
++        ext_idle_notification_v1_add_listener(m_notification.get(), &listener, this);
++    }
++
++    bool waiting() const
++    {
++        return isActive() && bool(m_notification);
++    }
++
++    void clear()
++    {
++        m_notification.reset();
++    }
++
++private:
++    std::unique_ptr<struct ext_idle_notification_v1, decltype(&ext_idle_notification_v1_destroy)> m_notification{nullptr, ext_idle_notification_v1_destroy};
++};
++
+ static QList<Qt::Key> initCapture()
+ {
+     return {
+@@ -90,6 +146,7 @@ InputMethodConnection::InputMethodConnection(QObject *parent)
+     , m_virtualKeyboardContext(new VirtualKeyboardContext(m_vkbdInputBackend, this))
+     , m_fakeInput(new KWinFakeInput(m_vkbdInputBackend, this))
+     , m_overlayController(new OverlayController(&m_input, this))
++    , m_dismissalActivity(new DismissalActivity(this))
+ {
+     m_input.setGrabbing(true);
+ 
+@@ -116,8 +173,8 @@ InputMethodConnection::InputMethodConnection(QObject *parent)
+             m_overlayController->cancelOverlay();
+         }
+ 
++        m_hidden = m_dismissalActivity->waiting();
+         if (!m_input.hasContext()) {
+-            m_hidden = false;
+             m_vkbdInputBackend->reset();
+         }
+ 
+@@ -131,7 +188,7 @@ InputMethodConnection::InputMethodConnection(QObject *parent)
+             m_overlayController->handleSurroundingTextChanged();
+         }
+ 
+-        if (m_input.hasContext()) {
++        if (m_input.hasContext() && !m_dismissalActivity->waiting()) {
+             m_hidden = false;
+             updateWindowVisible();
+         }
+@@ -139,6 +196,12 @@ InputMethodConnection::InputMethodConnection(QObject *parent)
+ 
+     connect(&m_input, &InputPlugin::contentTypeChanged, this, [this, syncBackendState] {
+         syncBackendState();
++        // Authentication can start without a new touch, e.g. when the screen locks.
++        if (m_hidden && m_input.hasContext() && m_vkbdInputBackend->inputMethodHints().testAnyFlags(Qt::ImhHiddenText | Qt::ImhSensitiveData)) {
++            m_dismissalActivity->clear();
++            m_hidden = false;
++            updateWindowVisible();
++        }
+     });
+ 
+     connect(&m_input, &InputPlugin::resetRequested, this, [this] {
+@@ -328,6 +391,7 @@ void InputMethodConnection::hide()
+     m_hidden = true;
+     auto *engine = m_virtualKeyboardContext->inputEngine();
+     if (m_input.hasContext() && m_window && m_window->isExposed() && !engine->inputMethodHints().testAnyFlags(Qt::ImhHiddenText | Qt::ImhSensitiveData)) {
++        m_dismissalActivity->waitForNextInput();
+         if (auto *composer = engine->textComposer()) {
+             composer->commitOnDismiss();
+         }
+diff --git a/src/inputmethodconnection.h b/src/inputmethodconnection.h
+index 862ed49..2a74d74 100644
+--- a/src/inputmethodconnection.h
++++ b/src/inputmethodconnection.h
+@@ -15,6 +15,7 @@
+ 
+ #include "inputplugin.h"
+ 
++class DismissalActivity;
+ class OverlayController;
+ class KWinFakeInput;
+ class VirtualKeyboardContext;
+@@ -73,6 +74,7 @@ private:
+     VirtualKeyboardContext *m_virtualKeyboardContext = nullptr;
+     KWinFakeInput *m_fakeInput = nullptr;
+     OverlayController *m_overlayController = nullptr;
++    DismissalActivity *m_dismissalActivity = nullptr;
+     QPointer<QWindow> m_window;
+     bool m_hidden = false;
+     bool m_keyboardNavigationAvailable = false;

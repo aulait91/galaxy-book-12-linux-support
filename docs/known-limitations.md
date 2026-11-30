@@ -1,0 +1,14 @@
+# Known limitations
+
+- **3.5 mm jack.** Repeated clicks were observed on the previous stack. Output, switching and electrical safety are unverified on the patched stack. The internal speaker result covers a disconnected jack.
+- **Microphone.** Normal speech was intelligible. Some measured samples clipped even at the chosen input gain, so reduce gain and compare before relying on loud recordings.
+- **Bluetooth.** A headset could reconnect as a mono call profile or quieter SBC. Manually reconnecting yielded AAC stereo in one tested pairing. ANC and the headset's internal volume remain device-specific.
+- **Cover and keyboard.** Intermittent cover re-enumeration and occasional provider delay remain possible. The first-display median was 2.13 s with OpenGL and 1.08 s with the optional software renderer in a Firefox test with two observations per renderer. KDE login and lock were exercised in landscape. The keyboard C++ rebuild matched the field binary's checked machine-code sections while the complete binary hashes differed.
+- **Experimental Plasma Keyboard.** The i5-7200U lacks AVX-512. The pinned nightly Kyoto Cabinet used it during Pinyin initialization. A compatible test-only rebuild improved CTest from 5/7 to 6/7. The remaining mock Wayland test failed on a `wl_seat` protocol mismatch. Independent KWin provider selection, Firefox/KWrite input and restoration remain untested.
+- **Camera and codecs.** Some browser portrait previews stay sideways. The custom libcamera/IPA scope and Snapshot recording limits are in [Camera](camera.md). Intel HD 620 lacks AV1 fixed-function decoding. 4K60 playback was untested.
+- **USB and display.** The tested hub path reached QHD 72 Hz or 4K 30 Hz. The duplicate-display mode had an intermittent margin flicker. A USB 2.0 angle adapter lowered negotiated USB speed and a moved connector sometimes coincided with re-enumeration.
+- **Brightness and firmware.** The verified AMOLED panel range was 50–101. The lower range and luminance/flicker instrumentation were untested. The GFX0._DSM diagnostic appeared without a concurrent brightness or playback fault in the sampled tests.
+- **Temporary-file cleanup.** A systemd 262.1 dry run returned status 73 with active KIO Fuse exclusion paths. The project identified an upstream 262.2 fix and has yet to retest the Fedora package containing it.
+- **Kernel lifecycle and disaster recovery.** A future real Fedora transaction and a complete SSD restore remain untested. Candidate installation and hardware trials are tracked separately from the owner's original baseline. [Kernel workflow](kernel-maintenance.md) · [Recovery](recovery.md)
+
+The panel bridge lacks its reviewed calibration input. The probe-only camera patch does not supply a sensor driver or a working media graph. Neither component can reproduce the field system on its own.

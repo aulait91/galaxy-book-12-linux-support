@@ -1,0 +1,12 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -eu
+case "${1:-}" in
+    add) ;;
+    *) exit 0 ;;
+esac
+release=${2:-}
+[[ "$release" =~ ^[0-9][a-zA-Z0-9.+_~:-]*$ ]] || exit 0
+queue=/var/lib/gb12-sensor-review/queue
+[[ -d "$queue" ]] || exit 0
+touch -- "$queue/$release.pending"
